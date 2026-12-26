@@ -65,8 +65,8 @@ Pinned packages in [`requirements.txt`](requirements.txt) include `opencv-python
 
 1. **Clone the repository and open it in PowerShell:**
    ```powershell
-   git clone https://github.com/Apur-Apasna05/<repo-name>.git
-   cd <repo-name>
+   git clone https://github.com/Apur-Apasna05/snapslide.git
+   cd snapslide
    ```
 
 2. **Create a Python 3.11 virtual environment and install dependencies:**
