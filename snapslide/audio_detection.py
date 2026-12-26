@@ -237,7 +237,8 @@ class AudioSnapDetector:
                         "noise_floor": self._noise_floor,
                         "hp_peak": block_hp_peak,
                     }
-                    self._last_candidate_s = peak_time_s
+                    # Note: debounce is set only after analyzing so tiny rustles
+                    # don't accidentally swallow a real snap 100 ms later.
                 elif block_hp_peak <= max(self._noise_floor * cfg["NOISE_QUIET_MULT"], log_floor * 0.8):
                     alpha = (
                         cfg["NOISE_ALPHA_UP"]
@@ -252,7 +253,7 @@ class AudioSnapDetector:
                 peak_sample = int(self._pending["peak_sample"])
                 if (
                     block_hp_peak > float(self._pending["hp_peak"])
-                    and (self._total_samples - peak_sample) < self._pre_samples
+                    and (self._total_samples - peak_sample) < (self._pre_samples + self._post_samples)
                 ):
                     local_idx = int(np.argmax(np.abs(hp)))
                     from_end = len(full) - 1 - local_idx
@@ -274,6 +275,8 @@ class AudioSnapDetector:
                         cfg=cfg,
                         timestamp_s=float(self._pending["peak_time_s"]),
                     )
+                    if cand.accepted:
+                        self._last_candidate_s = cand.timestamp_s
                     self._events.append(cand)
                     self._pending = None
 

@@ -62,3 +62,24 @@ def test_detector_streaming_and_hot_config_update() -> None:
     events = det.pop_events()
     assert len(events) >= 1
     assert events[0].accepted is True
+
+
+def test_detector_rustle_does_not_block_real_snap_100ms_later() -> None:
+    settings = config.RuntimeSettings(audio_min_hp_peak=0.025)
+    det = AudioSnapDetector(44100, settings.to_audio_config())
+    sr = 44100
+
+    # Small soft tick below threshold followed 100 ms later by a real snap.
+    tick = _make_snap_waveform(sr, peak=0.018, decay_ms=4.0)
+    gap = np.zeros(int(0.03 * sr), dtype=np.float32)
+    real_snap = _make_snap_waveform(sr, peak=0.08, decay_ms=5.0)
+    tail = np.zeros(int(0.10 * sr), dtype=np.float32)
+    stream = np.concatenate([tick, gap, real_snap, tail])
+
+    t = 1.0
+    for i in range(0, len(stream) - 512, 512):
+        t += 512 / sr
+        det.process_block(stream[i : i + 512], t)
+
+    events = det.pop_events()
+    assert any(ev.accepted for ev in events), f"Expected real snap to pass, got: {events}"

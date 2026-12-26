@@ -81,30 +81,31 @@ AUDIO_RING_SEC: float = 0.6           # Rolling RAM buffer (never saved to disk)
 # 2nd-order Butterworth high-pass cutoff strips AC hum, bumps, and most speech.
 AUDIO_HP_CUTOFF_HZ: float = 1800.0
 
-# Minimum high-passed peak amplitude (0..1). Real snaps measured 0.032-0.096
-# while idle Realtek noise floor sat near 0.001.
-AUDIO_MIN_HP_PEAK: float = 0.028
+# Minimum high-passed peak amplitude (0..1). Lowered to 0.020 so effortless soft
+# snaps register easily without hurting your hand (idle noise floor ~0.001).
+AUDIO_MIN_HP_PEAK: float = 0.020
 
 # Peak must exceed adaptive background noise floor by this multiple.
 AUDIO_NOISE_RATIO: float = 3.5
 
 # Log rejected sounds down to this fraction of AUDIO_MIN_HP_PEAK.
-AUDIO_LOG_FLOOR_MULT: float = 0.6
+AUDIO_LOG_FLOOR_MULT: float = 0.7
 
 # Envelope smoothing window used to compute rise/decay timings without zero-cross noise.
 AUDIO_ENV_SMOOTH_MS: float = 2.0
-AUDIO_PRE_PEAK_MS: float = 40.0
-AUDIO_POST_PEAK_MS: float = 120.0
+# Short pre/post windows keep snap-to-slide latency fast (real snaps decay in 1.4-7 ms).
+AUDIO_PRE_PEAK_MS: float = 25.0
+AUDIO_POST_PEAK_MS: float = 45.0
 
 # Real snaps measured rise=1.8-4.8 ms (talking: 28-40 ms) and decay=1.4-7.1 ms.
-AUDIO_MAX_RISE_MS: float = 10.0
+AUDIO_MAX_RISE_MS: float = 12.0
 AUDIO_MAX_DECAY_MS: float = 25.0
 
 # Minimum high-frequency RMS / full-band RMS ratio near the peak.
-AUDIO_MIN_HF_RATIO: float = 0.30
+AUDIO_MIN_HF_RATIO: float = 0.22
 
-# Minimum gap between queued audio candidates (prevents double-trigger echoes).
-AUDIO_DEBOUNCE_SEC: float = 0.25
+# Minimum gap between accepted audio candidates (sub-threshold rustles won't block snaps).
+AUDIO_DEBOUNCE_SEC: float = 0.15
 
 # Adaptive noise floor tracking parameters.
 NOISE_INIT_VALUE: float = 0.008
@@ -117,35 +118,38 @@ NOISE_ALPHA_DOWN: float = 0.08        # Adapt faster down when room quiets
 # Snap Vision Confirmation Settings (distances divided by palm size 0 -> 9)
 # ---------------------------------------------------------------------------
 
-TOUCH_RATIO: float = 0.48             # Thumb-middle tip distance <= this = touching
-RELEASE_RATIO: float = 0.68           # Thumb-middle tip distance >= this = released
-MIN_SEPARATION_DELTA: float = 0.20    # Minimum opening from touch to release
+TOUCH_RATIO: float = 0.52             # Thumb-middle tip distance <= this = touching
+RELEASE_RATIO: float = 0.62           # Thumb-middle tip distance >= this = released
+MIN_SEPARATION_DELTA: float = 0.22    # Minimum opening from touch to release
 TOUCH_LOOKBACK_SEC: float = 0.55      # Look for touch starting this far before sound
-TOUCH_GRACE_SEC: float = 0.05         # Allow slight A/V offset just after sound
-RELEASE_WINDOW_SEC: float = 0.28      # Max wait after sound for release frame
+TOUCH_GRACE_SEC: float = 0.08         # Allow slight A/V offset just after sound
+RELEASE_WINDOW_SEC: float = 0.24      # Max wait after sound for release frame
 HAND_HISTORY_SEC: float = 2.0         # Rolling landmark history length in RAM
 
 # ---------------------------------------------------------------------------
 # Previous Slide: Open-Palm Swipe Left Settings
 # ---------------------------------------------------------------------------
 
-# Number of non-thumb fingers that must be extended (index, middle, ring, pinky).
-SWIPE_MIN_EXTENDED_FINGERS: int = 4
+# Number of non-thumb fingers that must be extended (3 tolerates 1 angled/blurred finger).
+SWIPE_MIN_EXTENDED_FINGERS: int = 3
 
 # A finger counts as extended when dist(tip, wrist) > dist(pip, wrist) * this.
-SWIPE_EXTENDED_RATIO: float = 1.15
+SWIPE_EXTENDED_RATIO: float = 1.08
 
 # Minimum horizontal palm movement (in palm-size units) to count as a swipe.
-SWIPE_MIN_DISTANCE_PALMS: float = 1.10
+SWIPE_MIN_DISTANCE_PALMS: float = 0.65
 
 # Maximum duration (seconds) for the swipe movement.
-SWIPE_MAX_DURATION_SEC: float = 0.55
+SWIPE_MAX_DURATION_SEC: float = 0.75
 
-# Maximum allowed vertical drift relative to horizontal distance (keeps swipe level).
-SWIPE_MAX_VERTICAL_RATIO: float = 0.55
+# Maximum allowed vertical drift relative to horizontal distance (allows natural arcs).
+SWIPE_MAX_VERTICAL_RATIO: float = 0.85
+
+# Ignore brief 1-2 frame motion-blur gaps instead of wiping the swipe buffer.
+SWIPE_MAX_GAP_SEC: float = 0.16
 
 # Rolling window kept for swipe detection.
-SWIPE_HISTORY_SEC: float = 0.65
+SWIPE_HISTORY_SEC: float = 0.85
 
 # ---------------------------------------------------------------------------
 # No-Mic Fallback: Pinch -> Hold Briefly -> Release Downward

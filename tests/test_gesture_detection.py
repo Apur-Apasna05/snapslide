@@ -138,3 +138,14 @@ def test_count_extended_fingers() -> None:
         lms[tip] = Landmark(0.5, 0.30)
     hand = HandResult(tuple(lms), "Right", 0.99, 0.25)
     assert count_extended_fingers(hand) == 4
+
+
+def test_swipe_left_survives_brief_blur_gap_and_natural_arc() -> None:
+    det = SwipeLeftDetector(mirror=True)
+    # Start open palm, drop 1 frame to None (motion blur), then finish slight arc left.
+    assert det.update(_sample(1.00, x=0.65, y=0.50, size=0.16, open_palm=True))[0] is False
+    assert det.update(None)[0] is False
+    assert det.update(_sample(1.08, x=0.58, y=0.53, size=0.16, open_palm=True))[0] is False
+    ok, detail = det.update(_sample(1.16, x=0.51, y=0.55, size=0.16, open_palm=True))
+    assert ok is True
+    assert "swipe_left" in detail

@@ -173,7 +173,11 @@ def evaluate_snap_vision(
 
 
 class SwipeLeftDetector:
-    """Detect an open-palm swipe to the user's left (mirror-aware)."""
+    """Detect an open-palm swipe to the user's left (mirror-aware).
+
+    Tolerates brief 1-2 frame motion blur gaps (up to ``max_gap_sec``) so fast
+    waves across a 30 fps webcam don't wipe the buffer mid-swipe.
+    """
 
     def __init__(
         self,
@@ -181,17 +185,21 @@ class SwipeLeftDetector:
         min_distance_palms: float = config.SWIPE_MIN_DISTANCE_PALMS,
         max_duration_sec: float = config.SWIPE_MAX_DURATION_SEC,
         max_vertical_ratio: float = config.SWIPE_MAX_VERTICAL_RATIO,
+        max_gap_sec: float = config.SWIPE_MAX_GAP_SEC,
         history_sec: float = config.SWIPE_HISTORY_SEC,
     ) -> None:
         self.mirror = mirror
         self.min_distance_palms = min_distance_palms
         self.max_duration_sec = max_duration_sec
         self.max_vertical_ratio = max_vertical_ratio
+        self.max_gap_sec = max_gap_sec
         self.history_sec = history_sec
         self._buffer: deque[HandSample] = deque()
+        self._last_open_s: float = -1e9
 
     def reset(self) -> None:
         self._buffer.clear()
+        self._last_open_s = -1e9
 
     def update(self, sample: HandSample | None) -> tuple[bool, str]:
         """Feed the latest HandSample (or None if hand vanished).
@@ -199,10 +207,16 @@ class SwipeLeftDetector:
         Returns (triggered, detail_message).
         """
         if sample is None or not sample.is_open_palm:
-            # Break the swipe sequence cleanly if the palm closes or disappears.
-            self._buffer.clear()
+            # Keep buffer across tiny motion-blur gaps; only clear if absent too long.
+            if sample is not None and (sample.timestamp_s - self._last_open_s) > self.max_gap_sec:
+                self._buffer.clear()
             return False, ""
 
+        # Also clear if returning after a long gap where no frames arrived.
+        if self._buffer and (sample.timestamp_s - self._last_open_s) > self.max_gap_sec:
+            self._buffer.clear()
+
+        self._last_open_s = sample.timestamp_s
         self._buffer.append(sample)
         cutoff = sample.timestamp_s - self.history_sec
         while self._buffer and self._buffer[0].timestamp_s < cutoff:
@@ -214,6 +228,7 @@ class SwipeLeftDetector:
         # Mirror=True: user's left moves X left on screen (dx < 0).
         # Mirror=False: user's left moves X right on screen (dx > 0).
         direction_sign = -1.0 if self.mirror else 1.0
+        best_dist = 0.0
         for start in self._buffer:
             dt = sample.timestamp_s - start.timestamp_s
             if dt <= 0.04 or dt > self.max_duration_sec:
@@ -222,6 +237,8 @@ class SwipeLeftDetector:
             dy = abs(sample.palm_center_y - start.palm_center_y)
             palm_scale = max((sample.hand_size + start.hand_size) * 0.5, config.MIN_HAND_SIZE_NORMALIZED)
             signed_dist = (dx * direction_sign) / palm_scale
+            if abs(signed_dist) > abs(best_dist):
+                best_dist = signed_dist
             if signed_dist >= self.min_distance_palms and dy <= abs(dx) * self.max_vertical_ratio:
                 self._buffer.clear()
                 return True, f"swipe_left dist={signed_dist:.2f} palms in {int(dt * 1000)}ms"
