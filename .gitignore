@@ -2,11 +2,14 @@
 .venv/
 venv/
 
-# Python caches
+# Python caches & packaging metadata
 __pycache__/
 *.py[cod]
 *$py.class
 .pytest_cache/
+*.egg-info/
+build/
+dist/
 
 # Debug recordings / local logs (never commit audio/video or logs)
 debug_recordings/

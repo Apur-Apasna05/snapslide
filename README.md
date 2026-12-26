@@ -1,8 +1,20 @@
 # SnapSlide
 
-Control presentations by snapping your fingers — using only your laptop webcam and microphone, processed 100% locally on Windows.
+A local Windows desktop app that lets you control presentations by snapping your fingers (next slide) or swiping an open palm left (previous slide) — using only your laptop webcam and microphone, processed 100% locally.
 
-> **Fast, low-latency, and privacy-first.** Combines a high-pass audio transient detector with MediaPipe hand-landmark confirmation so talking, clapping, and random gestures don't accidentally skip your slides.
+> **Fast, low-latency, and privacy-first.** Combines a high-pass audio transient detector with MediaPipe Tasks `HandLandmarker` confirmation so talking, clapping, and random gestures don't accidentally skip your slides.
+
+---
+
+## Features
+
+- **Next slide — Finger Snap (Audio + Vision Fusion):** High-pass audio transient detector (1800 Hz, rise/decay, HF ratio vs noise floor) confirmed by thumb (4) + middle fingertip (12) touch-then-release, normalized by palm size (`0 → 9`) on one shared `time.monotonic()` clock.
+- **Previous slide — Open-Palm Swipe Left:** Mirror-aware horizontal palm motion requiring all 4 fingers extended, minimum distance, and maximum duration.
+- **No-Mic Fallback Mode:** Toggle the mic off (or run without a mic) to automatically switch to *pinch thumb & middle, hold briefly, release downward*, clearly indicated in the UI.
+- **Modern Desktop UI (`CustomTkinter`):** Start/Stop camera, Mic toggle, Presentation Control toggle, **Emergency Stop** button, live mirrored preview with landmarks, Hand/Mic/Slide/FPS pills, sensitivity & cooldown sliders, **10-snap calibration** wizard (saved to `~/.snapslide/settings.json`), and a live debug panel showing why each sound was accepted or rejected.
+- **Global Emergency Stop Hotkey:** Press **`Ctrl+Shift+X`** anytime — even while slides are fullscreen — to immediately disable arrow keys.
+- **Strict Window Safety:** Sends arrow keys *only* when **PowerPoint Slide Show**, **PowerPoint Presenter View**, **Google Slides**, or **LibreOffice Impress** (including F5 `Presenting:` / `SALTMPSUBFRAME`) is focused — without ever stealing focus.
+- **Run Globally:** Install once with `scripts/install_global.ps1` to launch **`snapslide`** from any terminal folder or double-click the **SnapSlide** Desktop shortcut.
 
 ---
 
@@ -22,7 +34,7 @@ Recorded during a real LibreOffice Impress fullscreen (`F5`) presentation sessio
 
 ---
 
-## How It Works
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -31,39 +43,17 @@ flowchart LR
     B -->|"Sharp snap"| E{"Both Agree?"}
     D -->|"Normalized by palm size"| E
     E -->|"Yes + 800 ms cooldown"| F["Stage 3: Window Guard<br/>Presentation focused?"]
-    F -->|"Yes"| G["Stage 4: Send Right Arrow<br/>(no focus stolen)"]
+    F -->|"Yes"| G["Stage 4: Send Right/Left Arrow<br/>(no focus stolen)"]
     F -->|"No"| H["Ignored safely"]
 ```
 
-Both audio and video share one monotonic clock (`time.monotonic()`) so timestamps line up reliably without clock drift. Every candidate snap exits as soon as both touch-before and release-after are observed, keeping latency under ~200 ms on average.
-
-### Supported Presentation Apps
-- **Microsoft PowerPoint** — Slide Show (`screenClass` / `"Slide Show"`) and **Presenter View**
-- **Google Slides** — Browser tab containing `"Google Slides"`
-- **LibreOffice Impress** — Edit view (`"LibreOffice Impress"`) and fullscreen `F5` (`"Presenting:"` / `SALTMPSUBFRAME`)
-
-### Privacy & Safety
-- **100% local processing** — no audio or video is uploaded or saved to disk.
-- **Window safety** — `Right Arrow` is sent *only* while a supported presentation window has focus.
-- **No focus stealing** — the preview window is created once and updated in place so your slideshow stays on top.
-- **Global cooldown** — `800 ms` minimum wait between slide changes prevents accidental double-skips.
-- **Plain-text diagnostics only** — `snapslide_debug.log` (git-ignored) logs numeric measurements for each stage so tuning is easy.
-
----
-
-## Requirements
-
-- **Windows 10 / 11**
-- **Python 3.11** (64-bit)
-- Built-in or USB webcam and microphone
-
-Pinned packages in [`requirements.txt`](requirements.txt) include `opencv-python`, `mediapipe` (Tasks API — not legacy `mp.solutions`), `numpy`, `scipy`, `sounddevice`, `PyAutoGUI`, `PyGetWindow`, `pynput`, `customtkinter`, `pillow`, and `pytest`.
+Camera capture, MediaPipe inference, and audio processing run off the UI thread inside `SnapSlideEngine`. The `CustomTkinter` main thread polls immutable snapshots at ~30 Hz. All detection math lives in pure functions testable without hardware.
 
 ---
 
 ## Quick Start
 
-1. **Clone the repository and open it in PowerShell:**
+1. **Clone the repository:**
    ```powershell
    git clone https://github.com/Apur-Apasna05/snapslide.git
    cd snapslide
@@ -79,75 +69,61 @@ Pinned packages in [`requirements.txt`](requirements.txt) include `opencv-python
    ```powershell
    .\.venv\Scripts\python.exe scripts/download_model.py
    ```
-   *(The model is saved to `models/hand_landmarker.task` and excluded from Git.)*
 
-4. **Run SnapSlide:**
+4. **Install globally (recommended — adds `snapslide` command + Desktop shortcut, no Admin required):**
    ```powershell
-   .\.venv\Scripts\python.exe snap_next.py
+   powershell -ExecutionPolicy Bypass -File scripts/install_global.ps1
+   ```
+   After restarting your terminal, you can run:
+   - **`snapslide`** — launch the desktop app from **any** folder (or double-click **SnapSlide** on your Desktop)
+   - **`snapslide-cli`** — launch the lightweight terminal-logged version (`snap_next.py`)
+
+   Or run locally without installing globally:
+   ```powershell
+   .\.venv\Scripts\python.exe -m snapslide.main
    ```
 
 5. **Present:**
+   - Click **Start Camera** (starts automatically on launch) and turn **Presentation Control** ON.
    - Open your deck in PowerPoint, LibreOffice Impress, or Google Slides and press **F5**.
-   - Keep the slideshow window focused (**do not click back onto the `SnapSlide` preview window**).
-   - Keep your snapping hand visible to the webcam.
-   - Snap your fingers to advance to the next slide.
-   - Press **Q** in the preview window (or `Ctrl+C` in the terminal) to quit cleanly.
+   - Keep the slideshow window focused and your snapping hand visible to the webcam.
+   - Snap to advance (**Next**); swipe an open palm to your left (**Previous**).
+   - Press **`Ctrl+Shift+X`** anytime for instant **Emergency Stop**.
 
 ---
 
-## Configuration & Tuning
+## Configuration & Calibration
 
-All thresholds live in the single `CONFIG` dictionary at the top of [`snap_next.py`](snap_next.py):
+All default thresholds live in [`snapslide/config.py`](snapslide/config.py) with comments explaining each parameter. Any changes made via the UI sliders or **Calibrate (10 Snaps)** button are persisted automatically to `~/.snapslide/settings.json`.
 
-| Key | Default | Purpose |
+| Setting | Default | Purpose |
 | --- | --- | --- |
-| `ENABLE_SLIDE_KEYS` | `True` | Set to `False` to test snap detection without sending keys |
-| `AUDIO_HP_CUTOFF_HZ` | `1800.0` | High-pass filter cutoff (strips hum and most speech vowels) |
-| `AUDIO_MIN_HP_PEAK` | `0.028` | Minimum high-passed peak amplitude (lower = more sensitive) |
-| `AUDIO_NOISE_RATIO` | `3.5` | Peak must exceed adaptive background noise by this multiple |
-| `AUDIO_MAX_RISE_MS` | `10.0` | Maximum 15%→100% rise time (snaps ~1.8–2.7 ms; talking ~28–40 ms) |
-| `AUDIO_MAX_DECAY_MS` | `25.0` | Maximum 100%→25% decay time (snaps ~1.7–2.0 ms) |
+| `AUDIO_HP_CUTOFF_HZ` | `1800.0` | High-pass cutoff (removes hum & most vowels) |
+| `AUDIO_MIN_HP_PEAK` | `0.028` | Minimum high-passed peak (adjusted by Sensitivity slider) |
+| `AUDIO_NOISE_RATIO` | `3.5` | Peak multiple above adaptive background noise |
+| `AUDIO_MAX_RISE_MS` | `10.0` | Max 15%→100% rise time (snaps ~1.8–4.8 ms; speech ~28–40 ms) |
+| `AUDIO_MAX_DECAY_MS` | `25.0` | Max 100%→25% decay time (snaps ~1.4–7.1 ms) |
 | `AUDIO_MIN_HF_RATIO` | `0.30` | Minimum high-pass RMS / full-band RMS near peak |
-| `TOUCH_RATIO` | `0.48` | Max thumb–middle distance (÷ palm size) to count as touching |
-| `RELEASE_RATIO` | `0.68` | Min thumb–middle distance (÷ palm size) to count as released |
-| `MIN_SEPARATION_DELTA` | `0.20` | Minimum change from touch to release |
-| `RELEASE_WINDOW_SEC` | `0.28` | Max time after the sound to wait for the release frame |
-| `COOLDOWN_SEC` | `0.8` | Minimum seconds between slide advances (`800 ms`) |
-
-> **Tip:** All hand distances are normalized by palm size (wrist landmark `0` → middle knuckle landmark `9`), so thresholds stay consistent whether your hand is close to or farther from the webcam.
+| `TOUCH_RATIO` / `RELEASE_RATIO` | `0.48` / `0.68` | Thumb–middle normalized distance thresholds |
+| `SWIPE_MIN_DISTANCE_PALMS` | `1.10` | Open-palm horizontal travel in palm-width units |
+| `SWIPE_MAX_DURATION_SEC` | `0.55` | Maximum open-palm swipe duration |
+| `DEFAULT_COOLDOWN_MS` | `800` | Shared cooldown across all gestures |
+| `EMERGENCY_STOP_HOTKEY` | `Ctrl+Shift+X` | Global hotkey to disable arrow keys immediately |
 
 ---
 
-## Diagnostic Tools & Testing
+## Testing & Diagnostics
 
-### Test `Right Arrow` independently of snap detection
 ```powershell
-.\.venv\Scripts\python.exe test_right_arrow.py
-```
-Gives you 5 seconds to switch to your presentation and press **F5**, logs the active window title/class/fullscreen status, and sends `Right Arrow` once. Use `--check-only` to inspect the active window without pressing any key.
-
-### Run the unit test suite (no hardware required)
-```powershell
+# Run full pure unit test suite (no camera or mic needed)
 .\.venv\Scripts\python.exe -m pytest -v
+
+# Test Right Arrow delivery independently of snap detection
+.\.venv\Scripts\python.exe test_right_arrow.py
+
+# Lightweight terminal snap logger (writes snapslide_debug.log)
+.\.venv\Scripts\python.exe snap_next.py
 ```
-All 18 tests run on pure functions and synthetic waveforms/landmarks.
-
-### Run the modular webcam + landmark preview
-```powershell
-.\.venv\Scripts\python.exe -m snapslide.main
-```
-
----
-
-## Troubleshooting
-
-| Symptom | Fix |
-| --- | --- |
-| **No working camera found** | Close apps using the webcam (Zoom, Teams, Camera app, browser tabs) and enable *Windows Settings → Privacy & security → Camera → Let desktop apps access your camera*. SnapSlide automatically tries `CAP_DSHOW` and `CAP_MSMF` across indexes `0–2`. |
-| **Sound detected, but slide doesn't move** | Check `[STAGE 3 WINDOW]` in `snapslide_debug.log`. Make sure your slideshow window — not the `SnapSlide` preview window — is focused. |
-| **Claps or talking print `FAIL` or `no_hand_visible`** | Working as intended! Check `[STAGE 1 SOUND]` and `[STAGE 2 FINGER]` lines in `snapslide_debug.log` to verify. |
-| **Real snaps show `too_quiet` or `low_hf`** | Slightly lower `AUDIO_MIN_HP_PEAK` (e.g., `0.022`) or `AUDIO_MIN_HF_RATIO` (e.g., `0.25`) in `CONFIG`. |
-| **Real snaps show `no_hand_visible`** | Move your hand higher or closer to center so the webcam can see it while presenting. |
 
 ---
 
@@ -155,31 +131,42 @@ All 18 tests run on pure functions and synthetic waveforms/landmarks.
 
 ```text
 .
-├── snap_next.py              # Working snap-to-next-slide app (single CONFIG section)
-├── test_right_arrow.py       # Standalone Right Arrow delivery test
-├── requirements.txt          # Pinned Python 3.11 dependencies
+├── pyproject.toml                  # Installable package & `snapslide` entry point
+├── requirements.txt                # Pinned Python 3.11 dependencies
+├── snap_next.py                    # Standalone terminal snap controller with stage logs
+├── test_right_arrow.py             # Standalone Right Arrow delivery test
 ├── scripts/
-│   └── download_model.py     # Downloads MediaPipe hand_landmarker.task
-├── snapslide/                # Modular package
+│   ├── download_model.py           # Downloads MediaPipe hand_landmarker.task
+│   └── install_global.ps1          # Installs global command + Desktop shortcut
+├── snapslide/
 │   ├── __init__.py
-│   ├── config.py             # Centralized settings & thresholds
-│   ├── camera.py             # Threaded OpenCV webcam capture (time.monotonic)
-│   ├── hand_detection.py     # MediaPipe Tasks HandLandmarker + pure geometry helpers
-│   └── main.py               # Modular live preview entry point
+│   ├── config.py                   # All thresholds & ~/.snapslide/settings.json
+│   ├── camera.py                   # Threaded OpenCV capture (CAP_DSHOW/MSMF, 0-2)
+│   ├── hand_detection.py           # MediaPipe Tasks HandLandmarker + pure geometry
+│   ├── audio_detection.py          # Stateful high-pass transient detector + mic stream
+│   ├── gesture_detection.py        # Snap fusion, swipe left, no-mic fallback, calibration
+│   ├── presentation_control.py     # Safe window guard, arrow keys, global hotkey
+│   ├── engine.py                   # Background worker coordinating all subsystems
+│   ├── ui.py                       # CustomTkinter desktop application
+│   └── main.py                     # CLI/GUI entry point (`snapslide`, `--cli`)
 └── tests/
-    ├── test_hand_detection.py  # Pure geometry & drawing unit tests
-    └── test_snap_next.py       # Pure audio transient, vision & window-guard tests
+    ├── test_hand_detection.py
+    ├── test_audio_detection.py
+    ├── test_gesture_detection.py
+    ├── test_presentation_control.py
+    └── test_snap_next.py
 ```
 
 ---
 
-## Roadmap
-- Simple desktop UI (Start/Stop, Mic toggle, Control toggle, sensitivity slider, live preview, last action)
-- Open-palm swipe left for previous slide
-- 10-snap quick calibration wizard
-- No-mic pinch-and-release fallback mode
+## Privacy
+
+- All audio and video stay strictly in RAM on your machine.
+- Nothing is uploaded, recorded, or saved to disk.
+- Only plain-text settings (`~/.snapslide/settings.json`) and optional local diagnostic logs (`snapslide_debug.log`, git-ignored) are written.
 
 ---
 
 ## License
+
 Personal project by **Apur-Apasna05**. Feel free to learn from, adapt, and extend it.

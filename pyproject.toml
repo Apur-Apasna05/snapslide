@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=65.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "snapslide"
+version = "1.0.0"
+description = "Local Windows finger-snap presentation controller (audio + vision fusion, swipe left, CustomTkinter UI)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "opencv-python==5.1.0.95",
+    "mediapipe==1.5.0",
+    "numpy==2.4.6",
+    "scipy==1.17.1",
+    "sounddevice==0.5.6",
+    "PyAutoGUI==0.9.54",
+    "PyGetWindow==0.0.9",
+    "pynput==1.8.2",
+    "customtkinter==6.0.0",
+    "pillow==13.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0"]
+
+[project.scripts]
+snapslide = "snapslide.main:main"
+
+[tool.setuptools.packages.find]
+include = ["snapslide*"]
