@@ -1,0 +1,20 @@
+# Virtual environment
+.venv/
+venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Debug recordings / local logs (never commit audio/video or logs)
+debug_recordings/
+*.wav
+*.mp4
+*.avi
+*.log
+
+# MediaPipe model binary (download via scripts/download_model.py)
+*.task
+models/*.task
